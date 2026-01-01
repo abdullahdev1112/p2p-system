@@ -1,45 +1,71 @@
 import { createLightNode, waitForRemotePeer, Protocols } from "@waku/sdk";
+import { multiaddr } from "@multiformats/multiaddr";
 
 /**
- * Creates a LIGHT Waku node that bootstraps to a full node
+ * Creates a LIGHT Waku node that can manually connect to another node
  * 
- * Use this on Laptop (the client node)
+ * Use this on both PC and Laptop
  * 
- * @param {string} bootstrapMultiaddr - The multiaddr of the full node to bootstrap to
+ * @param {string} manualPeerMultiaddr - The multiaddr of the peer to connect to
  *   Format: /ip4/192.168.1.100/tcp/60000/p2p/QmPeerId
- *   Get this from the PC's full node logs
+ *   Get this from the other node's logs
  */
-export async function startWakuLight(bootstrapMultiaddr = null) {
+export async function startWakuLight(manualPeerMultiaddr = null) {
   console.log("💡 Creating LIGHT Waku node...");
   
-  const bootstrapConfig = {
+  const node = await createLightNode({ 
     defaultBootstrap: true, // Also use public bootstrap
-  };
-  
-  // If bootstrap multiaddr provided, add it to bootstrap list
-  if (bootstrapMultiaddr) {
-    console.log(`🔗 Bootstrapping to full node: ${bootstrapMultiaddr}`);
-    bootstrapConfig.bootstrapPeers = [bootstrapMultiaddr];
-  } else {
-    console.log("⚠️ No bootstrap multiaddr provided - will only use public bootstrap nodes");
-    console.log("💡 For faster connection, provide the PC's full node multiaddr");
-  }
-  
-  const node = await createLightNode(bootstrapConfig);
+  });
   
   await node.start();
-  console.log("✅ Light Waku node started, connecting to peers...");
+  console.log("✅ Light Waku node started");
   
-  // If we have a bootstrap multiaddr, try to connect directly
-  if (bootstrapMultiaddr) {
+  // Get this node's peer ID and addresses for manual connection
+  const peerId = node.libp2p.peerId.toString();
+  const addresses = await node.libp2p.getMultiaddrs();
+  
+  console.log(`\n📋 This node's peer ID: ${peerId}`);
+  console.log("📋 This node's addresses:");
+  addresses.forEach(addr => {
+    console.log(`   ${addr.toString()}`);
+  });
+  
+  // Extract TCP/IP multiaddr for sharing
+  const tcpAddr = addresses.find(addr => {
+    const str = addr.toString();
+    return str.includes('/ip4/') && str.includes('/tcp/');
+  });
+  
+  if (tcpAddr) {
+    const thisNodeMultiaddr = `${tcpAddr.toString()}/p2p/${peerId}`;
+    console.log(`\n🔗 Share this multiaddr with the other node:`);
+    console.log(`   ${thisNodeMultiaddr}\n`);
+  }
+  
+  // If manual peer provided, dial it directly (CRITICAL FIX)
+  if (manualPeerMultiaddr) {
     try {
-      console.log("🔌 Attempting direct connection to full node...");
-      await node.libp2p.dial(bootstrapMultiaddr);
-      console.log("✅ Successfully connected to full node!");
+      console.log(`🔌 Manually connecting to peer: ${manualPeerMultiaddr}`);
+      
+      const ma = multiaddr(manualPeerMultiaddr);
+      await node.libp2p.dial(ma);
+      console.log("✅ Successfully connected to peer via manual dial!");
+      
+      // Verify connection
+      const connections = node.libp2p.getConnections();
+      console.log(`📊 Total connections: ${connections.length}`);
+      connections.forEach(conn => {
+        console.log(`   - Connected to: ${conn.remotePeer.toString()}`);
+      });
     } catch (error) {
-      console.warn(`⚠️ Could not directly connect to full node: ${error.message}`);
-      console.warn("⚠️ Will rely on bootstrap discovery instead");
+      console.error(`❌ Could not connect to peer: ${error.message}`);
+      console.error(`❌ Check: 1) IP address correct? 2) Firewall allows? 3) Other node running?`);
+      console.error(`❌ Multiaddr format: /ip4/192.168.1.100/tcp/60000/p2p/QmPeerId`);
     }
+  } else {
+    console.log("⚠️ No manual peer multiaddr provided");
+    console.log("💡 To connect manually, set BOOTSTRAP_MULTIADDR env var with the other node's multiaddr");
+    console.log("💡 Format: /ip4/IP_ADDRESS/tcp/PORT/p2p/PEER_ID");
   }
   
   // Wait for Light Push peers
@@ -76,22 +102,37 @@ export async function startWakuLight(bootstrapMultiaddr = null) {
     console.warn("⚠️ You won't be able to retrieve messages until Store peers connect");
   }
   
-  // Start periodic peer checking
+  // Start periodic peer checking (using libp2p connections, not peers() method)
   setInterval(async () => {
     try {
-      const hasLightPush = await node.lightPush.peers();
-      const hasStore = await node.store.peers();
+      const connections = node.libp2p.getConnections();
+      const peerIds = connections.map(c => c.remotePeer.toString());
       
-      if (hasLightPush && hasLightPush.length > 0) {
-        console.log(`✅ Light Push peers: ${hasLightPush.length} connected`);
+      if (connections.length > 0) {
+        console.log(`✅ Connected to ${connections.length} peer(s):`);
+        peerIds.forEach(id => {
+          console.log(`   - ${id.substring(0, 20)}...`);
+        });
+        
+        // Check if we have Light Push and Store protocols available
+        try {
+          await waitForRemotePeer(node, [Protocols.LightPush], { timeout: 1000 });
+          console.log(`   ✅ Light Push protocol available`);
+        } catch (e) {
+          console.log(`   ⚠️ Light Push protocol not available yet`);
+        }
+        
+        try {
+          await waitForRemotePeer(node, [Protocols.Store], { timeout: 1000 });
+          console.log(`   ✅ Store protocol available`);
+        } catch (e) {
+          console.log(`   ⚠️ Store protocol not available yet`);
+        }
       } else {
-        console.log(`⚠️ Light Push peers: 0 (still searching...)`);
-      }
-      
-      if (hasStore && hasStore.length > 0) {
-        console.log(`✅ Store peers: ${hasStore.length} connected`);
-      } else {
-        console.log(`⚠️ Store peers: 0 (still searching...)`);
+        console.log(`⚠️ No peers connected (0 connections)`);
+        if (!manualPeerMultiaddr) {
+          console.log(`💡 Set BOOTSTRAP_MULTIADDR env var to connect manually`);
+        }
       }
     } catch (error) {
       // Ignore errors

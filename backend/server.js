@@ -87,15 +87,24 @@ app.get("/status", async (req, res) => {
   
   if (waku) {
     try {
-      const lpPeers = await waku.lightPush.peers();
-      lightPushPeers = lpPeers ? lpPeers.length : 0;
-    } catch (e) {
-      // Ignore
-    }
-    
-    try {
-      const stPeers = await waku.store.peers();
-      storePeers = stPeers ? stPeers.length : 0;
+      // Use libp2p connections instead of peers() method
+      const connections = waku.libp2p.getConnections();
+      const connectionCount = connections.length;
+      
+      // Try to check if protocols are available
+      try {
+        await waitForRemotePeer(waku, [Protocols.LightPush], { timeout: 1000 });
+        lightPushPeers = connectionCount; // If protocol available, assume peers connected
+      } catch (e) {
+        lightPushPeers = 0;
+      }
+      
+      try {
+        await waitForRemotePeer(waku, [Protocols.Store], { timeout: 1000 });
+        storePeers = connectionCount;
+      } catch (e) {
+        storePeers = 0;
+      }
     } catch (e) {
       // Ignore
     }
@@ -162,13 +171,19 @@ app.post("/send", async (req, res) => {
       } : null
     });
     
-    // Check peer status before sending
-    let lightPushPeers = [];
+    // Check peer status before sending (using libp2p connections)
+    let connectionCount = 0;
     try {
-      lightPushPeers = await waku.lightPush.peers() || [];
-      console.log(`📡 Current Light Push peers: ${lightPushPeers.length}`);
+      const connections = waku.libp2p.getConnections();
+      connectionCount = connections.length;
+      console.log(`📡 Current libp2p connections: ${connectionCount}`);
+      if (connectionCount > 0) {
+        connections.forEach(conn => {
+          console.log(`   - Connected to: ${conn.remotePeer.toString().substring(0, 20)}...`);
+        });
+      }
     } catch (e) {
-      console.warn("Could not check Light Push peers:", e.message);
+      console.warn("Could not check connections:", e.message);
     }
     
     // Use lightPush.send with encoder and payload
@@ -204,23 +219,23 @@ app.post("/send", async (req, res) => {
         // Don't return error - Waku queues messages, so this is actually OK
         return res.json({ 
           status: "queued", 
-          message: `Message queued - will be delivered when peers connect. Current peers: ${lightPushPeers.length}`,
-          peerCount: lightPushPeers.length,
+          message: `Message queued - will be delivered when peers connect. Current connections: ${connectionCount}`,
+          peerCount: connectionCount,
           instructions: [
             "1. Make sure BOTH servers are running (PC and Laptop)",
-            "2. Wait 1-5 minutes for nodes to discover each other through Waku network",
-            "3. Check terminal logs for peer connection messages",
-            "4. Check /status endpoint to see peer count",
-            "5. Try sending again after peers connect"
+            "2. Get each node's multiaddr from terminal logs",
+            "3. Set BOOTSTRAP_MULTIADDR env var on each node with the other's multiaddr",
+            "4. Restart both nodes - they will connect manually",
+            "5. Check terminal logs for 'Successfully connected to peer' message"
           ]
         });
       } else {
         // No result or unclear state - assume queued
-        console.warn(`⚠️ Message queued - waiting for peers to connect (current peers: ${lightPushPeers.length})`);
+        console.warn(`⚠️ Message queued - waiting for peers to connect (current connections: ${connectionCount})`);
         return res.json({ 
           status: "queued", 
-          message: `Message queued - no peers available yet (current: ${lightPushPeers.length}). Waiting for peer discovery...`,
-          peerCount: lightPushPeers.length
+          message: `Message queued - no peers available yet (current connections: ${connectionCount}). Set BOOTSTRAP_MULTIADDR to connect manually.`,
+          peerCount: connectionCount
         });
       }
     } catch (sendError) {
