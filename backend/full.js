@@ -45,6 +45,25 @@ async function start() {
   
   console.log("📡 COPY THIS MULTIADDR:\n");
   
+  // Get network IP address programmatically
+  let networkIP = null;
+  try {
+    const os = await import('os');
+    const interfaces = os.networkInterfaces();
+    for (const name of Object.keys(interfaces)) {
+      for (const iface of interfaces[name] || []) {
+        // Skip internal (loopback) and non-IPv4 addresses
+        if (iface.family === 'IPv4' && !iface.internal) {
+          networkIP = iface.address;
+          break;
+        }
+      }
+      if (networkIP) break;
+    }
+  } catch (e) {
+    // Ignore errors
+  }
+  
   // Find TCP/IP address for sharing
   let bootstrapMultiaddr = null;
   
@@ -91,8 +110,14 @@ async function start() {
         bootstrapMultiaddr = `${firstAddr}/p2p/${peerId}`;
         console.log("\nUsing WebSocket address:");
         console.log(bootstrapMultiaddr);
+    } else {
+      // No valid address found - construct from detected network IP
+      if (networkIP) {
+        bootstrapMultiaddr = `/ip4/${networkIP}/tcp/60000/p2p/${peerId}`;
+        console.log("\n✅ Detected network IP automatically!");
+        console.log(bootstrapMultiaddr);
+        console.log("\n💡 Use this EXACT multiaddr on the other machine");
       } else {
-        // No valid address found
         console.log("\n⚠️ No TCP address found");
         console.log("💡 Light nodes may not expose listening addresses");
         console.log("\n💡 For different systems testing:");
@@ -100,10 +125,17 @@ async function start() {
         console.log("   2. Look for IPv4 address like 192.168.1.100");
         console.log(`   3. Use: /ip4/YOUR_NETWORK_IP/tcp/60000/p2p/${peerId}`);
         console.log("\n💡 Example: /ip4/192.168.1.100/tcp/60000/p2p/" + peerId);
-        bootstrapMultiaddr = null; // Don't suggest invalid address
+        bootstrapMultiaddr = null;
       }
+    }
+  } else {
+    // No addresses at all - construct from detected network IP
+    if (networkIP) {
+      bootstrapMultiaddr = `/ip4/${networkIP}/tcp/60000/p2p/${peerId}`;
+      console.log("\n✅ Detected network IP automatically!");
+      console.log(bootstrapMultiaddr);
+      console.log("\n💡 Use this EXACT multiaddr on the other machine");
     } else {
-      // No addresses at all - light node limitation
       console.log("\n⚠️ Light nodes don't expose listening addresses");
       console.log(`Peer ID: ${peerId}`);
       console.log("\n💡 For different systems testing:");
@@ -111,8 +143,9 @@ async function start() {
       console.log("   2. Look for IPv4 address like 192.168.1.100");
       console.log(`   3. Use: /ip4/YOUR_NETWORK_IP/tcp/60000/p2p/${peerId}`);
       console.log("\n💡 Example: /ip4/192.168.1.100/tcp/60000/p2p/" + peerId);
-      bootstrapMultiaddr = null; // Don't suggest invalid address
+      bootstrapMultiaddr = null;
     }
+  }
   }
   
   console.log(""); // Empty line
