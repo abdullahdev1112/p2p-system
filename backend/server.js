@@ -17,7 +17,13 @@ import { dirname, join } from "path";
 // 2. Then update this value and restart
 // 3. Or leave as null and connect manually later
 
-const MANUAL_PEER_MULTIADDR = null; // UPDATE THIS with the other node's multiaddr
+// For LIGHT node: This MUST be set to PC's multiaddr (get from PC's logs)
+// Format: /ip4/192.168.1.100/tcp/60000/p2p/QmPeerId
+// For FULL node: Leave as null (not used)
+// 
+// HARDCODED: Update this with the full node's multiaddr from its "BOOTSTRAP:" log line
+// Or set BOOTSTRAP_MULTIADDR environment variable
+const MANUAL_PEER_MULTIADDR = process.env.BOOTSTRAP_MULTIADDR || null; // UPDATE THIS with full node's multiaddr
 
 // Node type - keep as 'light' for both PC and Laptop
 const NODE_TYPE = 'light';

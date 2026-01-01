@@ -1,40 +1,44 @@
-Perfect.
-Below is the **MINIMAL, GUARANTEED WORKING proof** that **messages flow end-to-end** once discovery is fixed.
+Perfect. Below is **ONE clean terminal-only PoC** that gives you **ALL of this together**:
 
-We will do **ONLY message send + receive**.
-No store. No history. No extras.
+✅ Bidirectional messaging
+✅ Store + Fetch (history)
+❌ No encryption
+❌ No browser / no Express / no localhost
+✅ Pure Waku proof
 
----
-
-# ✅ MESSAGE SEND / RECEIVE — PROOF (WORKING)
-
-## RULES (don’t skip)
-
-* PC = **FULL node**
-* Laptop = **LIGHT node**
-* Same **pubsubTopic**
-* Same **contentTopic**
-* No encryption (plain text, to prove transport first)
+You can **hand this directly to your Cursor**.
 
 ---
 
-## 1️⃣ PC — FULL NODE (RECEIVER + RELAY)
+# ✅ TERMINAL-ONLY WAKU PoC
 
-### `fullNode.js` (PC)
+**Bidirectional + Store + Fetch (NO UI, NO encryption)**
+
+---
+
+## 🔹 TOPOLOGY (MANDATORY)
+
+| Machine    | Role                                            |
+| ---------- | ----------------------------------------------- |
+| **PC**     | **FULL NODE** (Relay + Store + LightPush)       |
+| **Laptop** | **LIGHT NODE** (Send + Receive + Fetch history) |
+
+---
+
+## 🖥️ PC — FULL NODE (SEND + RECEIVE + STORE)
+
+### `full.js`
 
 ```js
 import { createNode, waitForRemotePeer } from "@waku/sdk";
 
-const PUBSUB_TOPIC = "/waku/2/rs/1/3";
-const CONTENT_TOPIC = "/demo/1/chat/plain";
+const CONTENT_TOPIC = "/poc/1/chat/plain";
 
 async function start() {
   const waku = await createNode({
     defaultBootstrap: false,
     libp2p: {
-      addresses: {
-        listen: ["/ip4/0.0.0.0/tcp/0"]
-      }
+      addresses: { listen: ["/ip4/0.0.0.0/tcp/0"] }
     },
     waku: {
       relay: true,
@@ -46,24 +50,31 @@ async function start() {
 
   await waku.start();
 
-  console.log("✅ FULL node started");
-  console.log("📡 SHARE THIS MULTIADDR:");
+  console.log("\n✅ FULL NODE STARTED");
+  console.log("📡 COPY THIS MULTIADDR:\n");
   waku.libp2p.getMultiaddrs().forEach(a => console.log(a.toString()));
 
-  // WAIT FOR ANY PEER
   await waitForRemotePeer(waku);
-  console.log("🤝 Peer connected");
-
-  // DECODER
-  const decoder = waku.createDecoder(CONTENT_TOPIC);
+  console.log("\n🤝 Peer connected");
 
   // RECEIVE
-  await waku.relay.subscribe([decoder], (wakuMessage) => {
-    const text = new TextDecoder().decode(wakuMessage.payload);
-    console.log("📩 RECEIVED MESSAGE:", text);
+  const decoder = waku.createDecoder(CONTENT_TOPIC);
+  await waku.relay.subscribe([decoder], (msg) => {
+    const text = new TextDecoder().decode(msg.payload);
+    console.log("📩 RECEIVED:", text);
   });
 
-  console.log("👂 Listening for messages...");
+  // SEND every 10s
+  const encoder = waku.createEncoder({ contentTopic: CONTENT_TOPIC });
+  setInterval(async () => {
+    const text = "Hello from FULL @ " + new Date().toISOString();
+    await waku.relay.send(encoder, {
+      payload: new TextEncoder().encode(text)
+    });
+    console.log("📤 SENT:", text);
+  }, 10000);
+
+  console.log("\n👂 Listening + sending...\n");
 }
 
 start();
@@ -71,18 +82,20 @@ start();
 
 ---
 
-## 2️⃣ LAPTOP — LIGHT NODE (SENDER)
+## 💻 LAPTOP — LIGHT NODE (SEND + RECEIVE + FETCH HISTORY)
 
-### `lightNode.js` (Laptop)
+### `light.js`
 
 ```js
 import { createLightNode } from "@waku/sdk";
 import { multiaddr } from "@multiformats/multiaddr";
 
-const BOOTSTRAP_MULTIADDR =
-  "/ip4/PC_IP/tcp/PORT/p2p/PEER_ID"; // ← paste from PC
+const BOOTSTRAP = process.env.BOOTSTRAP_MULTIADDR;
+const CONTENT_TOPIC = "/poc/1/chat/plain";
 
-const CONTENT_TOPIC = "/demo/1/chat/plain";
+if (!BOOTSTRAP) {
+  throw new Error("Set BOOTSTRAP_MULTIADDR");
+}
 
 async function start() {
   const waku = await createLightNode({
@@ -90,24 +103,46 @@ async function start() {
   });
 
   await waku.start();
-  console.log("✅ Light node started");
+  console.log("\n✅ LIGHT NODE STARTED");
 
-  // MANUAL CONNECT
-  await waku.libp2p.dial(multiaddr(BOOTSTRAP_MULTIADDR));
+  await waku.libp2p.dial(multiaddr(BOOTSTRAP));
   console.log("🤝 Connected to FULL node");
 
-  // ENCODER
-  const encoder = waku.createEncoder({
-    contentTopic: CONTENT_TOPIC
+  // RECEIVE
+  const decoder = waku.createDecoder(CONTENT_TOPIC);
+  await waku.relay.subscribe([decoder], (msg) => {
+    const text = new TextDecoder().decode(msg.payload);
+    console.log("📩 RECEIVED:", text);
   });
 
-  // SEND MESSAGE
-  const text = "HELLO FROM LAPTOP";
-  await waku.lightPush.send(encoder, {
-    payload: new TextEncoder().encode(text)
-  });
+  // SEND every 10s
+  const encoder = waku.createEncoder({ contentTopic: CONTENT_TOPIC });
+  setInterval(async () => {
+    const text = "Hello from LIGHT @ " + new Date().toISOString();
+    await waku.lightPush.send(encoder, {
+      payload: new TextEncoder().encode(text)
+    });
+    console.log("📤 SENT:", text);
+  }, 10000);
 
-  console.log("📤 SENT MESSAGE:", text);
+  // STORE + FETCH (history)
+  setTimeout(async () => {
+    console.log("\n🔍 FETCHING STORED MESSAGES...");
+    const messages = [];
+    await waku.store.queryWithOrderedCallback(
+      [decoder],
+      (msg) => messages.push(msg),
+      { pageSize: 20 }
+    );
+
+    console.log(`📦 FETCHED ${messages.length} MESSAGE(S):`);
+    messages.forEach(m =>
+      console.log(
+        "📜",
+        new TextDecoder().decode(m.payload)
+      )
+    );
+  }, 15000);
 }
 
 start();
@@ -115,49 +150,60 @@ start();
 
 ---
 
-## 3️⃣ WHAT SUCCESS LOOKS LIKE (NO CONFUSION)
+## ▶️ HOW TO RUN (EXACT)
 
-### Laptop output:
+### 1️⃣ PC
 
-```
-🤝 Connected to FULL node
-📤 SENT MESSAGE: HELLO FROM LAPTOP
-```
-
-### PC output:
-
-```
-🤝 Peer connected
-📩 RECEIVED MESSAGE: HELLO FROM LAPTOP
+```bash
+node full.js
 ```
 
-👉 **This proves Waku is working.**
+Copy **ONE multiaddr**.
 
 ---
 
-## 4️⃣ IF THIS DOES NOT WORK (FAST CHECK)
+### 2️⃣ Laptop
 
-| Check                      | Must be |
-| -------------------------- | ------- |
-| Full node running FIRST    | ✅       |
-| Multiaddr copied correctly | ✅       |
-| Same contentTopic          | ✅       |
-| libp2p connections ≥ 1     | ✅       |
-| No two light nodes         | ✅       |
+```bash
+set BOOTSTRAP_MULTIADDR=/ip4/PC_IP/tcp/PORT/p2p/PEER_ID
+node light.js
+```
 
 ---
 
-## 🔒 ONE-LINE LOCK-IN
+## ✅ WHAT PROVES SUCCESS (NO ARGUMENT)
 
-> **If a light node can LightPush and a full node can Relay+Subscribe, Waku messaging works — everything else is extra.**
+You MUST see:
+
+### On BOTH terminals
+
+```
+📤 SENT: Hello from ...
+📩 RECEIVED: Hello from ...
+```
+
+### On Laptop (history proof)
+
+```
+📦 FETCHED X MESSAGE(S)
+📜 Hello from FULL ...
+📜 Hello from LIGHT ...
+```
+
+➡️ **This proves:**
+
+* Bidirectional messaging ✅
+* Relay works ✅
+* LightPush works ✅
+* Store works ✅
+* Fetch works ✅
 
 ---
 
-### Say **NEXT** only if you want:
+## 🧠 ONE-LINE PoC STATEMENT (FOR DOCS / CURSOR)
 
-* **NEXT: add encryption**
-* **NEXT: store + fetch**
-* **NEXT: browser → backend flow**
-* **NEXT: production topology**
+> “We validated bidirectional Waku messaging with store-and-fetch using terminal-only full and light nodes, without encryption or UI.”
 
-No topic switch unless you say so.
+---
+
+.

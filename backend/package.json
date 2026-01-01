@@ -7,7 +7,9 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
-    "start:both": "node start-both.js"
+    "start:both": "node start-both.js",
+    "full": "node full.js",
+    "light": "node light.js"
   },
   "dependencies": {
     "@waku/sdk": "^0.0.36",

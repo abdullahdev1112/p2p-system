@@ -15,37 +15,30 @@ export async function startWakuFull(contentTopic, messageCallback) {
   
   try {
     // Try to create full node (if createNode exists)
+    // EXACT config from imp.md
     const node = await createNode({
-      defaultBootstrap: false, // Don't use public bootstrap - we'll connect manually
+      defaultBootstrap: false,
       libp2p: {
         addresses: {
-          listen: ["/ip4/0.0.0.0/tcp/0"] // Listen on all interfaces, random port
+          listen: ["/ip4/0.0.0.0/tcp/0"]
         }
+      },
+      waku: {
+        relay: true,
+        store: true,
+        filter: true,
+        lightPush: true
       }
     });
   
     await node.start();
-    console.log("✅ Full Waku node started");
+    console.log("FULL NODE STARTED");
     
-    // Get the node's multiaddr (for other nodes to bootstrap to)
+    // Print multiaddrs with BOOTSTRAP: prefix (as per imp.md)
     const addresses = await node.libp2p.getMultiaddrs();
-    console.log("📡 Full node listening on:");
     addresses.forEach(addr => {
-      console.log(`   ${addr.toString()}`);
+      console.log("BOOTSTRAP:", addr.toString());
     });
-    
-    // Extract the TCP multiaddr (for bootstrap)
-    const tcpAddr = addresses.find(addr => {
-      const str = addr.toString();
-      return str.includes('/ip4/') && str.includes('/tcp/');
-    });
-    
-    if (tcpAddr) {
-      const peerId = node.libp2p.peerId.toString();
-      const bootstrapMultiaddr = `${tcpAddr.toString()}/p2p/${peerId}`;
-      console.log(`\n🔗 SHARE THIS MULTIADDR WITH LAPTOP:`);
-      console.log(`   ${bootstrapMultiaddr}\n`);
-    }
     
     // Wait for a peer to connect
     console.log("⏳ Waiting for peer to connect...");
