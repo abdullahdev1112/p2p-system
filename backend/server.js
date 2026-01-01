@@ -185,8 +185,11 @@ getWakuStarter(handleReceivedMessage).then(startWakuFn => {
   // If it's a full node, it will already have relay subscription set up
   // If it's a light node, we'll use store.query for messages
 }).catch(error => {
-  console.error("❌ Waku initialization error:", error);
-  // Even if there's an error, try to continue - the node might still work
+  console.error("⚠️ Waku initialization warning:", error.message);
+  console.error("💡 Node will continue - it may still work for local testing");
+  console.error("💡 For P2P, make sure both nodes are configured correctly");
+  // Don't set wakuReady = false - allow server to continue
+  // The node might still work for some operations
   wakuReady = false;
 });
 
