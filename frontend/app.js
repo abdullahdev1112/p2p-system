@@ -13,11 +13,11 @@ function showStatus(message, type = "info") {
   }, 5000);
 }
 
-async function checkWakuStatus() {
+async function checkLibp2pStatus() {
   try {
     const response = await fetch(`${API_URL}/status`);
     const data = await response.json();
-    return data.wakuReady;
+    return data.ready;
   } catch (error) {
     return false;
   }
@@ -35,10 +35,10 @@ async function sendMessage() {
     return;
   }
 
-  // Check if Waku is ready
-  const isReady = await checkWakuStatus();
+  // Check if libp2p is ready
+  const isReady = await checkLibp2pStatus();
   if (!isReady) {
-    showStatus("⏳ Waku node is connecting... Please wait 10-20 seconds and try again.", "info");
+    showStatus("⏳ libp2p node is connecting... Please wait 10-20 seconds and try again.", "info");
     return;
   }
 
@@ -106,13 +106,13 @@ async function sendMessage() {
 
 async function loadMessages() {
   const messagesDiv = document.getElementById("messages");
-  messagesDiv.innerHTML = '<div class="loading">Loading messages from Waku Store...</div>';
+  messagesDiv.innerHTML = '<div class="loading">Loading messages from libp2p pubsub...</div>';
 
-  // Check if Waku is ready
-  const isReady = await checkWakuStatus();
+  // Check if libp2p is ready
+  const isReady = await checkLibp2pStatus();
   if (!isReady) {
-    messagesDiv.innerHTML = '<div class="loading" style="color: #ff9800;">⏳ Waku node is connecting... Please wait 10-20 seconds and try again.</div>';
-    showStatus("Waku node is not ready yet", "info");
+    messagesDiv.innerHTML = '<div class="loading" style="color: #ff9800;">⏳ libp2p node is connecting... Please wait 10-20 seconds and try again.</div>';
+    showStatus("libp2p node is not ready yet", "info");
     return;
   }
 
@@ -122,8 +122,8 @@ async function loadMessages() {
 
     if (!response.ok) {
       if (response.status === 503) {
-        messagesDiv.innerHTML = '<div class="loading" style="color: #ff9800;">⏳ Waku node is still connecting... Please wait a few more seconds.</div>';
-        showStatus("Waku node is still connecting", "info");
+        messagesDiv.innerHTML = '<div class="loading" style="color: #ff9800;">⏳ libp2p node is still connecting... Please wait a few more seconds.</div>';
+        showStatus("libp2p node is still connecting", "info");
         return;
       }
       throw new Error(messages.error || "Failed to fetch messages");
@@ -243,6 +243,37 @@ async function loadMessages() {
     messagesDiv.innerHTML = `<div class="loading" style="color: #dc3545;">Error: ${error.message}</div>`;
     showStatus("Error loading messages: " + error.message, "error");
     console.error("Load messages error:", error);
+  }
+}
+
+// Connect to peer function
+async function connectPeer() {
+  const peerMultiaddrInput = document.getElementById("peerMultiaddr");
+  const peerMultiaddr = peerMultiaddrInput.value.trim();
+  
+  if (!peerMultiaddr) {
+    showStatus("Please enter a peer multiaddr", "error");
+    return;
+  }
+
+  try {
+    const response = await fetch(`${API_URL}/connect`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ peerMultiaddr })
+    });
+
+    const data = await response.json();
+
+    if (response.ok) {
+      showStatus(`✅ ${data.message || "Connected to peer!"}`, "success");
+      peerMultiaddrInput.value = "";
+    } else {
+      showStatus(data.error || "Failed to connect", "error");
+    }
+  } catch (error) {
+    showStatus("Error connecting to peer: " + error.message, "error");
+    console.error("Connect error:", error);
   }
 }
 

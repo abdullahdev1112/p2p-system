@@ -165,10 +165,17 @@
 </head>
 <body>
     <div class="container">
-        <h1>📡 Waku P2P Messaging</h1>
-        <p class="subtitle">Simple Peer-to-Peer Messaging with Waku</p>
+        <h1>📡 libp2p Direct P2P Messaging</h1>
+        <p class="subtitle">Simple Peer-to-Peer Messaging with libp2p (Public Key = Address)</p>
 
         <div id="status"></div>
+
+        <div class="section">
+            <div class="section-title">Connect to Peer</div>
+            <input type="text" id="peerMultiaddr" placeholder="/ip4/192.168.1.100/tcp/60000/p2p/12D3KooW..." />
+            <small style="color: #666; display: block; margin-top: 5px;">Enter the multiaddr from the other node's logs</small>
+            <button onclick="connectPeer()" style="margin-top: 15px;">Connect to Peer</button>
+        </div>
 
         <div class="section">
             <div class="section-title">Send Message</div>
@@ -186,7 +193,7 @@
         <div class="section">
             <div class="section-title">Messages</div>
             <div id="messages" class="messages-container">
-                <div class="loading">No messages loaded. Click "Load Messages" to retrieve from Waku Store.</div>
+                <div class="loading">No messages loaded. Click "Load Messages" to retrieve from libp2p pubsub.</div>
             </div>
         </div>
     </div>
