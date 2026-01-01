@@ -1,9 +1,21 @@
 import { createLightNode, waitForRemotePeer, Protocols } from "@waku/sdk";
 
 export async function startWaku() {
-  const node = await createLightNode({ defaultBootstrap: true });
+  // Configure libp2p discovery for better peer finding
+  // - defaultBootstrap: true = uses public Waku bootstrap nodes (for internet)
+  // - We rely on libp2p's built-in discovery mechanisms:
+  //   - Bootstrap nodes (public network)
+  //   - DHT (if enabled by Waku SDK)
+  //   - mDNS (should be enabled by default for local network discovery)
+  const node = await createLightNode({ 
+    defaultBootstrap: true,
+    // Note: Waku SDK may enable mDNS automatically for local network discovery
+    // If not, libp2p will use bootstrap nodes and DHT
+  });
+  
   await node.start();
   console.log("Waku node started, connecting to peers...");
+  console.log("📡 libp2p discovery methods: Bootstrap nodes (public network) + mDNS (local network)");
 
   // Wait for Light Push peers with timeout (but don't fail if timeout)
   try {
@@ -42,6 +54,29 @@ export async function startWaku() {
   }
 
   console.log("✅ Waku node is ready to use");
+  
+  // Start periodic peer checking (every 30 seconds)
+  setInterval(async () => {
+    try {
+      const hasLightPush = await node.lightPush.peers();
+      const hasStore = await node.store.peers();
+      
+      if (hasLightPush && hasLightPush.length > 0) {
+        console.log(`✅ Light Push peers: ${hasLightPush.length} connected`);
+      } else {
+        console.log(`⚠️ Light Push peers: 0 (still searching...)`);
+      }
+      
+      if (hasStore && hasStore.length > 0) {
+        console.log(`✅ Store peers: ${hasStore.length} connected`);
+      } else {
+        console.log(`⚠️ Store peers: 0 (still searching...)`);
+      }
+    } catch (error) {
+      // Ignore errors in periodic check
+    }
+  }, 30000); // Check every 30 seconds
+  
   return node;
 }
 

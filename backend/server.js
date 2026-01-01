@@ -60,10 +60,33 @@ startWaku().then(node => {
 });
 
 // Status endpoint to check if Waku is ready
-app.get("/status", (req, res) => {
+app.get("/status", async (req, res) => {
+  let lightPushPeers = 0;
+  let storePeers = 0;
+  
+  if (waku) {
+    try {
+      const lpPeers = await waku.lightPush.peers();
+      lightPushPeers = lpPeers ? lpPeers.length : 0;
+    } catch (e) {
+      // Ignore
+    }
+    
+    try {
+      const stPeers = await waku.store.peers();
+      storePeers = stPeers ? stPeers.length : 0;
+    } catch (e) {
+      // Ignore
+    }
+  }
+  
   res.json({ 
     wakuReady: wakuReady,
-    message: wakuReady ? "Waku node is ready" : "Waku node is connecting, please wait..."
+    lightPushPeers: lightPushPeers,
+    storePeers: storePeers,
+    message: wakuReady 
+      ? `Waku node is ready (Light Push: ${lightPushPeers}, Store: ${storePeers})` 
+      : "Waku node is connecting, please wait..."
   });
 });
 
@@ -118,6 +141,15 @@ app.post("/send", async (req, res) => {
       } : null
     });
     
+    // Check peer status before sending
+    let lightPushPeers = [];
+    try {
+      lightPushPeers = await waku.lightPush.peers() || [];
+      console.log(`📡 Current Light Push peers: ${lightPushPeers.length}`);
+    } catch (e) {
+      console.warn("Could not check Light Push peers:", e.message);
+    }
+    
     // Use lightPush.send with encoder and payload
     try {
       const result = await waku.lightPush.send(encoder, {
@@ -143,21 +175,31 @@ app.post("/send", async (req, res) => {
         // No immediate peers, but Waku will queue the message
         // It will be delivered when peers connect (this is normal for P2P networks)
         console.warn(`⚠️ No immediate Waku peers available - message will be queued`);
+        console.warn(`⚠️ Current Light Push peers: ${lightPushPeers.length}`);
         console.warn(`⚠️ Message will be delivered when peers connect (this is normal)`);
         console.log(`💡 Tip: Both nodes are running - they will discover each other soon`);
+        console.log(`💡 Tip: This can take 1-5 minutes for nodes to discover each other through Waku network`);
         
         // Don't return error - Waku queues messages, so this is actually OK
         return res.json({ 
           status: "queued", 
-          message: "Message queued - will be delivered when peers connect",
-          note: "This is normal for P2P networks. Messages are queued and delivered automatically."
+          message: `Message queued - will be delivered when peers connect. Current peers: ${lightPushPeers.length}`,
+          peerCount: lightPushPeers.length,
+          instructions: [
+            "1. Make sure BOTH servers are running (PC and Laptop)",
+            "2. Wait 1-5 minutes for nodes to discover each other through Waku network",
+            "3. Check terminal logs for peer connection messages",
+            "4. Check /status endpoint to see peer count",
+            "5. Try sending again after peers connect"
+          ]
         });
       } else {
         // No result or unclear state - assume queued
-        console.warn("⚠️ Message queued - waiting for peers to connect");
+        console.warn(`⚠️ Message queued - waiting for peers to connect (current peers: ${lightPushPeers.length})`);
         return res.json({ 
           status: "queued", 
-          message: "Message queued - will be sent when peers connect"
+          message: `Message queued - no peers available yet (current: ${lightPushPeers.length}). Waiting for peer discovery...`,
+          peerCount: lightPushPeers.length
         });
       }
     } catch (sendError) {
