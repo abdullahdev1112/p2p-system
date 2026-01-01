@@ -9,6 +9,7 @@
  * Based on imp.md terminal-only approach
  */
 
+import './polyfill.js';
 import { createLightNode, waitForRemotePeer } from "@waku/sdk";
 import { multiaddr } from "@multiformats/multiaddr";
 
