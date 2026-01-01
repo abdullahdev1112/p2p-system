@@ -6,21 +6,22 @@ import { createNode, waitForRemotePeer, Protocols } from "@waku/sdk";
  * 
  * Use this on PC (the anchor node)
  * 
- * Note: If createNode doesn't exist in your Waku SDK version,
- * you may need to use createLightNode with relay/store enabled,
- * or upgrade to a version that supports full nodes.
+ * Based on imp.md working pattern:
+ * - Full node uses relay.subscribe() to receive messages
+ * - Light node uses lightPush.send() to send messages
  */
-export async function startWakuFull() {
+export async function startWakuFull(contentTopic, messageCallback) {
   console.log("🚀 Creating FULL Waku node (Relay + Store)...");
   
   try {
     // Try to create full node (if createNode exists)
     const node = await createNode({
-      defaultBootstrap: true,
-      // Full node should have:
-      // - Relay protocol (can accept/gossip messages)
-      // - Store protocol (can store/retrieve messages)
-      // - Listens on TCP (can accept inbound connections)
+      defaultBootstrap: false, // Don't use public bootstrap - we'll connect manually
+      libp2p: {
+        addresses: {
+          listen: ["/ip4/0.0.0.0/tcp/0"] // Listen on all interfaces, random port
+        }
+      }
     });
   
     await node.start();
@@ -34,18 +35,35 @@ export async function startWakuFull() {
     });
     
     // Extract the TCP multiaddr (for bootstrap)
-    const tcpAddr = addresses.find(addr => addr.toString().includes('/tcp/'));
+    const tcpAddr = addresses.find(addr => {
+      const str = addr.toString();
+      return str.includes('/ip4/') && str.includes('/tcp/');
+    });
+    
     if (tcpAddr) {
       const peerId = node.libp2p.peerId.toString();
       const bootstrapMultiaddr = `${tcpAddr.toString()}/p2p/${peerId}`;
-      console.log(`\n🔗 Bootstrap multiaddr for other nodes:`);
-      console.log(`   ${bootstrapMultiaddr}`);
-      console.log(`\n💡 Copy this and use it in waku-light.js on the laptop!\n`);
+      console.log(`\n🔗 SHARE THIS MULTIADDR WITH LAPTOP:`);
+      console.log(`   ${bootstrapMultiaddr}\n`);
     }
     
-    // Full node doesn't need to wait for peers - it IS the peer
-    // But we can check if it's ready
-    console.log("✅ Full node is ready - other nodes can connect to it");
+    // Wait for a peer to connect
+    console.log("⏳ Waiting for peer to connect...");
+    await waitForRemotePeer(node);
+    console.log("🤝 Peer connected!");
+    
+    // Set up relay subscription to receive messages (as per imp.md)
+    if (contentTopic && messageCallback) {
+      console.log(`👂 Subscribing to content topic: ${contentTopic}`);
+      const decoder = node.createDecoder(contentTopic);
+      
+      await node.relay.subscribe([decoder], (wakuMessage) => {
+        console.log("📩 RECEIVED MESSAGE via Relay!");
+        messageCallback(wakuMessage);
+      });
+      
+      console.log("✅ Relay subscription active - ready to receive messages");
+    }
     
     // Start periodic status checking
     setInterval(async () => {
@@ -65,11 +83,11 @@ export async function startWakuFull() {
     
     return node;
   } catch (error) {
-    if (error.message && error.message.includes('createNode')) {
+    if (error.message && (error.message.includes('createNode') || error.name === 'TypeError')) {
       console.error("❌ ERROR: createNode not available in this Waku SDK version");
       console.error("❌ Your Waku SDK may only support light nodes");
-      console.error("💡 Solution: Use manual peer dialing instead (see MANUAL_PEER_CONNECTION.md)");
-      throw new Error("Full node not supported - use manual peer connection method");
+      console.error("💡 Solution: Both nodes will be light nodes - use manual peer connection");
+      throw new Error("Full node not supported - falling back to light nodes");
     }
     throw error;
   }

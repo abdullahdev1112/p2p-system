@@ -22,20 +22,21 @@ const MANUAL_PEER_MULTIADDR = null; // UPDATE THIS with the other node's multiad
 // Node type - keep as 'light' for both PC and Laptop
 const NODE_TYPE = 'light';
 
+// Content topic - defined early so it can be used in getWakuStarter
+const contentTopic = "/ghostlock/1/poc/text";
+
 // Dynamic import based on node type
-async function getWakuStarter() {
+async function getWakuStarter(handleReceivedMessage) {
   if (NODE_TYPE === 'full') {
     console.log("🔧 Using FULL node mode (Relay + Store)");
     const { startWakuFull } = await import("./waku-full.js");
-    return startWakuFull;
+    return () => startWakuFull(contentTopic, handleReceivedMessage);
   } else {
     console.log("🔧 Using LIGHT node mode");
     const { startWakuLight } = await import("./waku-light.js");
     return () => startWakuLight(MANUAL_PEER_MULTIADDR);
   }
 }
-
-const startWaku = await getWakuStarter();
 
 // Helper functions for encoding/decoding
 function utf8ToBytes(str) {
@@ -71,8 +72,6 @@ app.use(express.static(join(__dirname, "../frontend")));
 
 // Start server first, then initialize Waku in background
 let waku = null;
-// Waku content topic format: /app-name/version/topic-name (must have at least 3 parts)
-const contentTopic = "/ghostlock/1/poc/text";
 
 // Server identifier (based on port) to distinguish sent vs received messages
 const SERVER_ID = `server-${process.env.PORT || 4000}`;
@@ -82,10 +81,103 @@ const sentMessages = new Set();
 
 // Initialize Waku in background (don't block server startup)
 let wakuReady = false;
-startWaku().then(node => {
+let receivedMessages = []; // Store received messages for /messages endpoint
+
+// Message callback for full node (relay subscription)
+function handleReceivedMessage(wakuMessage) {
+  try {
+    const payloadBytes = wakuMessage.payload instanceof Uint8Array 
+      ? wakuMessage.payload 
+      : new Uint8Array(wakuMessage.payload);
+    
+    // Try to decode as text first
+    let messageText;
+    let isBlob = false;
+    let blobMetadata = null;
+    
+    try {
+      messageText = bytesToUtf8(payloadBytes);
+      
+      // Check if it's a JSON blob wrapper
+      try {
+        const parsed = JSON.parse(messageText);
+        if (parsed.type === "blob" && parsed.data) {
+          isBlob = true;
+          blobMetadata = parsed;
+          messageText = null;
+        }
+      } catch (jsonError) {
+        // Not JSON, check if it's likely a blob
+        if (payloadBytes.length > 1000 || messageText.includes('\0')) {
+          isBlob = true;
+        }
+      }
+    } catch (e) {
+      isBlob = true;
+    }
+    
+    // Check if this is a message we sent
+    const messageHash = Buffer.from(payloadBytes).toString('base64').substring(0, 30);
+    const isSentByUs = sentMessages.has(messageHash);
+    
+    if (isBlob) {
+      let blobData, filename, filetype, blobSize;
+      
+      if (blobMetadata) {
+        blobData = blobMetadata.data;
+        filename = blobMetadata.filename || 'file.bin';
+        filetype = blobMetadata.filetype || 'application/octet-stream';
+        blobSize = Buffer.from(blobData, 'base64').length;
+      } else {
+        const buffer = Buffer.from(payloadBytes);
+        blobData = buffer.toString('base64');
+        filename = 'file.bin';
+        filetype = 'application/octet-stream';
+        blobSize = payloadBytes.length;
+      }
+      
+      receivedMessages.push({
+        blob: blobData,
+        size: blobSize,
+        filename: filename,
+        filetype: filetype,
+        sender: isSentByUs ? SERVER_ID : "remote",
+        sent: isSentByUs,
+        timestamp: wakuMessage.timestamp || new Date()
+      });
+      
+      console.log(`📨 Received blob message: ${filename} (${blobSize} bytes)`);
+    } else {
+      receivedMessages.push({
+        message: messageText,
+        sender: isSentByUs ? SERVER_ID : "remote",
+        sent: isSentByUs,
+        timestamp: wakuMessage.timestamp || new Date()
+      });
+      
+      console.log(`📨 Received message: "${messageText.substring(0, 50)}..."`);
+    }
+    
+    // Keep only last 100 messages
+    if (receivedMessages.length > 100) {
+      receivedMessages = receivedMessages.slice(-100);
+    }
+  } catch (error) {
+    console.error("Error handling received message:", error);
+  }
+}
+
+// Initialize Waku after handleReceivedMessage is defined
+getWakuStarter(handleReceivedMessage).then(startWakuFn => {
+  // startWakuFn is already the function to call
+  return startWakuFn();
+}).then(node => {
   waku = node;
   wakuReady = true;
   console.log("✅ Waku node ready!");
+  
+  // If it's a full node, it will already have relay subscription set up
+  // If it's a light node, we'll use store.query for messages
 }).catch(error => {
   console.error("❌ Waku initialization error:", error);
   // Even if there's an error, try to continue - the node might still work
@@ -268,7 +360,13 @@ app.get("/messages", async (req, res) => {
 
     const messages = [];
 
-    // First, try to get messages from Waku Store
+    // If full node: use receivedMessages from relay subscription
+    if (NODE_TYPE === 'full') {
+      console.log(`📥 Returning ${receivedMessages.length} message(s) from relay subscription`);
+      return res.json(receivedMessages);
+    }
+
+    // If light node: try to get messages from Waku Store
     try {
       console.log("🔍 Querying Waku Store for messages...");
       await waku.store.queryWithOrderedCallback(
