@@ -1,0 +1,4 @@
+.ps/ 
+node_modules/
+
+.env 
