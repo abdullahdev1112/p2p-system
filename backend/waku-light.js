@@ -51,21 +51,40 @@ export async function startWakuLight(manualPeerMultiaddr = null) {
       await node.libp2p.dial(ma);
       console.log("✅ Successfully connected to peer via manual dial!");
       
+      // Wait a moment for protocols to initialize
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      
       // Verify connection
       const connections = node.libp2p.getConnections();
       console.log(`📊 Total connections: ${connections.length}`);
       connections.forEach(conn => {
         console.log(`   - Connected to: ${conn.remotePeer.toString()}`);
       });
+      
+      // Check if protocols are available
+      try {
+        await waitForRemotePeer(node, [Protocols.LightPush], { timeout: 5000 });
+        console.log(`   ✅ Light Push protocol ready`);
+      } catch (e) {
+        console.log(`   ⚠️ Light Push protocol not ready yet (may take a few seconds)`);
+      }
+      
+      try {
+        await waitForRemotePeer(node, [Protocols.Store], { timeout: 5000 });
+        console.log(`   ✅ Store protocol ready`);
+      } catch (e) {
+        console.log(`   ⚠️ Store protocol not ready yet (may take a few seconds)`);
+      }
     } catch (error) {
       console.error(`❌ Could not connect to peer: ${error.message}`);
       console.error(`❌ Check: 1) IP address correct? 2) Firewall allows? 3) Other node running?`);
       console.error(`❌ Multiaddr format: /ip4/192.168.1.100/tcp/60000/p2p/QmPeerId`);
     }
   } else {
-    console.log("⚠️ No manual peer multiaddr provided");
-    console.log("💡 To connect manually, set BOOTSTRAP_MULTIADDR env var with the other node's multiaddr");
-    console.log("💡 Format: /ip4/IP_ADDRESS/tcp/PORT/p2p/PEER_ID");
+    console.log("⚠️ No manual peer multiaddr configured");
+    console.log("💡 Update MANUAL_PEER_MULTIADDR in server.js with the other node's multiaddr");
+    console.log("💡 Get the multiaddr from the other node's terminal logs");
+    console.log("💡 Format: /ip4/IP_ADDRESS/tcp/60000/p2p/QmPeerId");
   }
   
   // Wait for Light Push peers

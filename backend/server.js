@@ -3,12 +3,24 @@ import express from "express";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 
-// Choose node type based on environment variable
-// NODE_TYPE=full -> Full node (PC - anchor)
-// NODE_TYPE=light -> Light node (Laptop - client)
-// Default: light (for backward compatibility)
-const NODE_TYPE = process.env.NODE_TYPE || 'light';
-const BOOTSTRAP_MULTIADDR = process.env.BOOTSTRAP_MULTIADDR || null;
+// HARDCODED CONFIGURATION - Update these for your setup
+// PC IP: Get from `ipconfig` on PC (e.g., 192.168.1.100)
+// Laptop IP: Get from `ipconfig` on Laptop (e.g., 192.168.1.101)
+// Port: Usually 60000 (libp2p default)
+
+// For PC: Set this to Laptop's multiaddr (you'll get it from laptop's logs)
+// For Laptop: Set this to PC's multiaddr (you'll get it from PC's logs)
+// Format: /ip4/IP_ADDRESS/tcp/60000/p2p/QmPeerId
+// 
+// IMPORTANT: 
+// 1. Start both nodes first to get their multiaddrs from logs
+// 2. Then update this value and restart
+// 3. Or leave as null and connect manually later
+
+const MANUAL_PEER_MULTIADDR = null; // UPDATE THIS with the other node's multiaddr
+
+// Node type - keep as 'light' for both PC and Laptop
+const NODE_TYPE = 'light';
 
 // Dynamic import based on node type
 async function getWakuStarter() {
@@ -19,7 +31,7 @@ async function getWakuStarter() {
   } else {
     console.log("🔧 Using LIGHT node mode");
     const { startWakuLight } = await import("./waku-light.js");
-    return () => startWakuLight(BOOTSTRAP_MULTIADDR);
+    return () => startWakuLight(MANUAL_PEER_MULTIADDR);
   }
 }
 
@@ -211,7 +223,7 @@ app.post("/send", async (req, res) => {
         // No immediate peers, but Waku will queue the message
         // It will be delivered when peers connect (this is normal for P2P networks)
         console.warn(`⚠️ No immediate Waku peers available - message will be queued`);
-        console.warn(`⚠️ Current Light Push peers: ${lightPushPeers.length}`);
+        console.warn(`⚠️ Current libp2p connections: ${connectionCount}`);
         console.warn(`⚠️ Message will be delivered when peers connect (this is normal)`);
         console.log(`💡 Tip: Both nodes are running - they will discover each other soon`);
         console.log(`💡 Tip: This can take 1-5 minutes for nodes to discover each other through Waku network`);
