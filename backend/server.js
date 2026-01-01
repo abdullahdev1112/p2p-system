@@ -2,7 +2,28 @@ import './polyfill.js';
 import express from "express";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
-import { startWaku } from "./waku.js";
+
+// Choose node type based on environment variable
+// NODE_TYPE=full -> Full node (PC - anchor)
+// NODE_TYPE=light -> Light node (Laptop - client)
+// Default: light (for backward compatibility)
+const NODE_TYPE = process.env.NODE_TYPE || 'light';
+const BOOTSTRAP_MULTIADDR = process.env.BOOTSTRAP_MULTIADDR || null;
+
+// Dynamic import based on node type
+async function getWakuStarter() {
+  if (NODE_TYPE === 'full') {
+    console.log("🔧 Using FULL node mode (Relay + Store)");
+    const { startWakuFull } = await import("./waku-full.js");
+    return startWakuFull;
+  } else {
+    console.log("🔧 Using LIGHT node mode");
+    const { startWakuLight } = await import("./waku-light.js");
+    return () => startWakuLight(BOOTSTRAP_MULTIADDR);
+  }
+}
+
+const startWaku = await getWakuStarter();
 
 // Helper functions for encoding/decoding
 function utf8ToBytes(str) {
