@@ -46,15 +46,34 @@ async function start() {
   
   // Find TCP/IP address for sharing
   let bootstrapMultiaddr = null;
-  const tcpAddr = addresses.find(a => {
+  
+  // First, try to find network IP (192.x.x.x or 10.x.x.x) - for different systems
+  const networkAddr = addresses.find(a => {
+    const str = a.toString();
+    return str.includes('/ip4/') && str.includes('/tcp/') && 
+           (str.includes('/ip4/192.') || str.includes('/ip4/10.') || str.includes('/ip4/172.'));
+  });
+  
+  // If no network IP, try any TCP address
+  const tcpAddr = networkAddr || addresses.find(a => {
     const str = a.toString();
     return str.includes('/ip4/') && str.includes('/tcp/');
   });
   
   if (tcpAddr) {
-    bootstrapMultiaddr = `${tcpAddr.toString()}/p2p/${peerId}`;
+    const addrStr = tcpAddr.toString();
+    bootstrapMultiaddr = `${addrStr}/p2p/${peerId}`;
     console.log(bootstrapMultiaddr);
-    console.log("\n💡 For same system, use: /ip4/127.0.0.1/tcp/" + tcpAddr.toString().split('/tcp/')[1].split('/')[0] + "/p2p/" + peerId);
+    
+    // Check if it's a network IP or localhost
+    if (addrStr.includes('/ip4/192.') || addrStr.includes('/ip4/10.') || addrStr.includes('/ip4/172.')) {
+      console.log("\n✅ Network IP detected - ready for different system testing");
+      console.log("💡 Use this EXACT multiaddr on the other machine");
+    } else if (addrStr.includes('/ip4/127.0.0.1')) {
+      console.log("\n⚠️ Localhost IP detected (127.0.0.1)");
+      console.log("💡 This only works on same machine");
+      console.log("💡 For different systems, you need the network IP (192.x.x.x)");
+    }
   } else {
     // Light nodes might not have TCP addresses - try WebSocket or other
     console.log("⚠️ No TCP address found - light nodes may not listen on TCP");
@@ -72,19 +91,26 @@ async function start() {
         console.log("\nUsing WebSocket address:");
         console.log(bootstrapMultiaddr);
       } else {
-        // For same system, construct localhost address
-        console.log("\n💡 For same system testing, try:");
-        console.log(`   /ip4/127.0.0.1/tcp/60000/p2p/${peerId}`);
-        bootstrapMultiaddr = `/ip4/127.0.0.1/tcp/60000/p2p/${peerId}`;
+        // No valid address found
+        console.log("\n⚠️ No TCP address found");
+        console.log("💡 Light nodes may not expose listening addresses");
+        console.log("\n💡 For different systems testing:");
+        console.log("   1. Find your network IP: ipconfig (Windows) or ifconfig (Linux/Mac)");
+        console.log("   2. Look for IPv4 address like 192.168.1.100");
+        console.log(`   3. Use: /ip4/YOUR_NETWORK_IP/tcp/60000/p2p/${peerId}`);
+        console.log("\n💡 Example: /ip4/192.168.1.100/tcp/60000/p2p/" + peerId);
+        bootstrapMultiaddr = null; // Don't suggest invalid address
       }
     } else {
       // No addresses at all - light node limitation
       console.log("\n⚠️ Light nodes don't expose listening addresses");
-      console.log("💡 For same system, try:");
-      console.log(`   /ip4/127.0.0.1/tcp/60000/p2p/${peerId}`);
-      console.log("\n⚠️ Note: Light nodes may not accept inbound connections");
-      console.log("💡 Consider testing on different systems for real P2P");
-      bootstrapMultiaddr = `/ip4/127.0.0.1/tcp/60000/p2p/${peerId}`;
+      console.log(`Peer ID: ${peerId}`);
+      console.log("\n💡 For different systems testing:");
+      console.log("   1. Find your network IP: ipconfig (Windows) or ifconfig (Linux/Mac)");
+      console.log("   2. Look for IPv4 address like 192.168.1.100");
+      console.log(`   3. Use: /ip4/YOUR_NETWORK_IP/tcp/60000/p2p/${peerId}`);
+      console.log("\n💡 Example: /ip4/192.168.1.100/tcp/60000/p2p/" + peerId);
+      bootstrapMultiaddr = null; // Don't suggest invalid address
     }
   }
   
